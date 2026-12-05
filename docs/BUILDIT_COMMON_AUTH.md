@@ -1,5 +1,7 @@
 # BuildIt 기존 회원 연결
 
+`GET /api/rea/integration/context`의 `academyId`는 AcademyCraft 학원 ID다. 서명된 BuildIt 게이트웨이 요청의 응답에는 같은 소속의 F2R 학원 ID가 `builditAcademyId`로 포함된다. 두 ID 모두 게이트웨이가 검증한 소속에서 가져온다.
+
 기존 배포·JWT·학생·반·출결 API는 보존한다. BuildIt `/academycraft` 게이트웨이를 통한 요청만 HMAC으로 추가 인증한다. 별도 로그인 ID·비밀번호를 만들거나 운영 DB를 자동 수정하지 않는다.
 
 설정(운영 적용 별도 승인):

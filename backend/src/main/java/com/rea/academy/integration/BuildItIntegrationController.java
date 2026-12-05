@@ -25,6 +25,8 @@ public class BuildItIntegrationController {
     Map<String,Object> result=new LinkedHashMap<>();
     result.put("academyOptions",request.getAttribute("buildit.academyOptions"));
     result.put("builditRole",request.getAttribute("buildit.role"));
+    Object builditAcademyId = request.getAttribute("buildit.academyId");
+    if (builditAcademyId != null) result.put("builditAcademyId",builditAcademyId);
     result.put("academyId",auth.academyId()); result.put("role",auth.role().name());
     result.put("memberId",auth.isParent()?null:auth.principalId());
     result.put("studentId",auth.isParent()?auth.ownStudentId():null);

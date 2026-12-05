@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties={
   "spring.datasource.url=jdbc:h2:mem:buildit_common_auth;DB_CLOSE_DELAY=-1",
   "academycraft.gateway-secret=test-only-shared-secret-with-at-least-32-bytes",
-  "academycraft.buildit-bindings=[{\"userId\":54,\"role\":\"TUTOR\",\"builditAcademyId\":12,\"academyId\":7001,\"memberId\":9001},{\"userId\":4,\"role\":\"ADMIN\",\"builditAcademyId\":12,\"academyId\":7001,\"memberId\":9002},{\"userId\":81,\"role\":\"TUTOR\",\"builditAcademyId\":12,\"academyId\":7001,\"memberId\":9003}]"
+  "academycraft.buildit-bindings=[{\"userId\":54,\"role\":\"TUTOR\",\"builditAcademyId\":12,\"academyId\":7001,\"memberId\":9001},{\"userId\":4,\"role\":\"ADMIN\",\"builditAcademyId\":12,\"academyId\":7001,\"memberId\":9002},{\"userId\":81,\"role\":\"TUTOR\",\"builditAcademyId\":12,\"academyId\":7001,\"memberId\":9003},{\"userId\":4,\"role\":\"ADMIN\",\"builditAcademyId\":20,\"academyId\":7002,\"memberId\":9004}]"
 })
 @AutoConfigureMockMvc
 @Transactional
@@ -28,15 +28,35 @@ class BuildItCommonAuthFlowTest {
   @BeforeEach void fixtures(){
     jdbc.update("INSERT INTO rea_academies(id,name,active,created_at,updated_at) VALUES(7001,'isolated academy',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
     for(int i=1;i<=3;i++) jdbc.update("INSERT INTO rea_members(id,academy_id,role,name,auth_key,active,failed_login_attempts,created_at,updated_at) VALUES(?,7001,?,?,?,true,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",9000+i,i==3?"TEACHER":"ACADEMY_OWNER","isolated role "+i,"test-common-auth-"+i);
+    jdbc.update("INSERT INTO rea_academies(id,name,active,created_at,updated_at) VALUES(7002,'other academy',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+    jdbc.update("INSERT INTO rea_members(id,academy_id,role,name,auth_key,active,failed_login_attempts,created_at,updated_at) VALUES(9004,7002,'ACADEMY_OWNER','other role','test-common-auth-4',true,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
   }
   MvcResult call(long user,String role,String method,String path,String body) throws Exception {
     byte[] bytes=body.getBytes(StandardCharsets.UTF_8);
-    String a=Base64.getUrlEncoder().withoutPadding().encodeToString(json.writeValueAsBytes(new BuildItGatewayFilter.Identity(user,role,user==54?12L:null,Instant.now().getEpochSecond(),UUID.randomUUID().toString())));
+    Long ownerAcademy = user == 54 ? Long.valueOf(12) : user == 4 ? Long.valueOf(20) : null;
+    String a=Base64.getUrlEncoder().withoutPadding().encodeToString(json.writeValueAsBytes(new BuildItGatewayFilter.Identity(user,role,ownerAcademy,Instant.now().getEpochSecond(),UUID.randomUUID().toString())));
     return mvc.perform(MockMvcRequestBuilders.request(org.springframework.http.HttpMethod.valueOf(method),path)
       .contentType("application/json").content(bytes).header("X-BuildIt-Assertion",a)
       .header("X-BuildIt-Signature",BuildItGatewayFilter.sign(BuildItGatewayFilterTest.SECRET,method,path,a,bytes))).andReturn();
   }
   long id(MvcResult r) throws Exception { assertEquals(200,r.getResponse().getStatus(),r.getResponse().getContentAsString());return json.readTree(r.getResponse().getContentAsString()).get("id").asLong(); }
+  @Test void givenOwnerBindings_whenReadingDefaultContext_thenBothIdsIdentifyTheSameAcademy() throws Exception {
+    // given
+    String contextPath = "/api/rea/integration/context";
+    // when
+    var admin = call(4,"ADMIN","GET",contextPath,"");
+    var tutor = call(54,"TUTOR","GET",contextPath,"");
+    // then
+    assertEquals(2,json.readTree(admin.getResponse().getContentAsString()).path("academyOptions").size());
+    for (var result : List.of(admin,tutor)) {
+      assertEquals(200,result.getResponse().getStatus());
+      var context = json.readTree(result.getResponse().getContentAsString());
+      assertEquals(7001,context.path("academyId").longValue());
+      assertEquals(12,context.path("builditAcademyId").longValue());
+      assertEquals("ACADEMY_OWNER",context.path("role").asText());
+    }
+  }
+
   @Test void existingIdentityCanUseStudentClassAndAttendanceWithoutLoginAccountCreation() throws Exception {
     long student=id(call(54,"TUTOR","POST","/api/rea/7001/students","{\"name\":\"isolated QA student\",\"grade\":\"고1\"}"));
     assertEquals(200,call(54,"TUTOR","PUT","/api/rea/7001/students/"+student,"{\"name\":\"isolated QA updated\"}").getResponse().getStatus());
